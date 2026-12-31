@@ -1,0 +1,78 @@
+name: Refresh Flash assets
+on:
+  schedule:
+    - cron: '24 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        type: boolean
+        default: false
+        description: Seed once from the verified pre-migration database
+      shard:
+        type: string
+        default: ''
+        description: Optional six-way shard index (0-5)
+permissions:
+  contents: write
+concurrency: flash-publication
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Murmansk-SeerWorkshop/seerapi
+          ref: 9eabee0d07c2e818163c46fb35cb2882424faf0c
+          path: producer
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            .github/actions/setup-ffdec
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ./producer/.github/actions/setup-ffdec
+        if: inputs.bootstrap != true
+      - name: Verify published game data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOOTSTRAP: ${{ inputs.bootstrap }}
+        run: |
+          gh release download seerapi-data-latest -R Murmansk-SeerWorkshop/seerapi -p seerapi-data.sqlite -p seerapi-data-verified.sha256
+          sha256sum -c seerapi-data-verified.sha256
+          if [[ "$BOOTSTRAP" = true ]]; then
+            echo "4044ae523b0bf4c5a14b0b590503c28866fc8270db60a216d27b96c6f9cd56c5  seerapi-data.sqlite" | sha256sum -c -
+          fi
+      - name: Refresh and verify PNGs
+        env:
+          PYTHONPATH: producer/scripts
+          BOOTSTRAP: ${{ inputs.bootstrap }}
+          SHARD: ${{ inputs.shard }}
+        run: |
+          pip install Pillow
+          if [[ "$BOOTSTRAP" = true ]]; then
+            python refresh.py seerapi-data.sqlite --seed
+          else
+            python refresh.py seerapi-data.sqlite --total 6 --shard "${SHARD:-$((10#$(date -u +%H)/4))}"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flash-diagnostics
+          path: report.json
+          if-no-files-found: warn
+      - name: Publish pictures and manifest together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- manifest.json effectIcon
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config user.name 'github-actions[bot]'
+          git commit -m 'chore(assets): refresh verified Flash soulmark images' -m 'Publish validated PNGs and checksums together to prevent mismatched reads. / 同步发布已校验的魂印图和摘要，避免混读。'
+          gh auth setup-git
+          git push origin HEAD:main
