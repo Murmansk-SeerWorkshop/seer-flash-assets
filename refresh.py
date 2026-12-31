@@ -1,13 +1,13 @@
 """Build Flash PNGs with the SeerAPI renderer, independently of game publication."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from hashlib import sha256
 import json
 import logging
-from pathlib import Path
 import sqlite3
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from pathlib import Path
 from urllib.request import urlopen
 
 from effect_icon_build_types import EffectIconAssetCheck, EffectIconBuildConfig
@@ -50,7 +50,7 @@ def entry(key, data, swf_hash, config):
         raise ValueError("transparent PNG")
     path = Path(f"effectIcon/{key}.png")
     path.write_bytes(data)
-    return dict(path=path.as_posix(), sha256=digest(data), swf_sha256=swf_hash)
+    return {"path": path.as_posix(), "sha256": digest(data), "swf_sha256": swf_hash}
 
 
 def refresh(key, previous, config):
@@ -122,7 +122,7 @@ def build(db, seed, config, shard, total):
             for key, job in jobs.items():
                 try:
                     icons[str(key)] = job.result()
-                except Exception as exc:
+                except (OSError, ValueError) as exc:
                     errors[str(key)] = str(exc)[:300]
                     if isinstance(exc, ValueError) or (
                         isinstance(exc, HTTPError) and exc.code in (404, 410)
@@ -130,15 +130,15 @@ def build(db, seed, config, shard, total):
                         icons.pop(str(key), None)
     if not icons:
         raise ValueError("no successful conversions")
-    report = dict(
-        total=len(keys),
-        published=len(icons),
-        missing=sorted(keys - set(map(int, icons))),
-        errors=errors,
-    )
+    report = {
+        "total": len(keys),
+        "published": len(icons),
+        "missing": sorted(keys - set(map(int, icons))),
+        "errors": errors,
+    }
     print(json.dumps(report)[:1000])
     Path("report.json").write_text(json.dumps(report, indent=2))
-    manifest.write_text(json.dumps(dict(icons=icons), sort_keys=True, indent=2) + "\n")
+    manifest.write_text(json.dumps({"icons": icons}, sort_keys=True, indent=2) + "\n")
 
 
 if __name__ == "__main__":

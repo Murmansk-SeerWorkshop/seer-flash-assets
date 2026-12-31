@@ -54,6 +54,7 @@ jobs:
           SHARD: ${{ inputs.shard }}
         run: |
           pip install Pillow
+          python -m unittest test_refresh
           if [[ "$BOOTSTRAP" = true ]]; then
             python refresh.py seerapi-data.sqlite --seed
           else
